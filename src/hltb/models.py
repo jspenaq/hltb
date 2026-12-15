@@ -1,121 +1,108 @@
-from typing import List, Optional, Any
-from pydantic import BaseModel, Field, HttpUrl, field_validator, computed_field
 from difflib import SequenceMatcher
+from typing import Any
+
+from pydantic import BaseModel, Field, ValidationInfo, computed_field, field_validator, model_validator
 
 
 def _seconds_to_hours(seconds: int) -> float:
-    """Helper function to convert seconds to hours, rounded to 2 decimal places."""
+    """Convert seconds to hours, rounded to two decimal places."""
     if seconds == 0:
         return 0.0
     return round(seconds / 3600, 2)
 
 
 class HowLongToBeatEntry(BaseModel):
-    """
-    Represents a single game entry from HowLongToBeat.
+    """A single game entry returned by HowLongToBeat."""
 
-    This Pydantic model validates and parses the JSON data returned from the HLTB API,
-    providing a clean, typed interface for accessing game information.
-    """
-
-    # --- Core Game Identification ---
+    # --- Core game identification ---
     game_id: int
     game_name: str
-    game_alias: str
-    game_type: str
-    game_image: str  # The raw image filename from the API
-    review_score: int
-    profile_dev: str
-    profile_platforms: List[str] = Field(alias="profile_platform")
-    release_world: str
+    game_alias: str = ""
+    game_type: str = ""
+    game_image: str = ""
+    review_score: int = 0
+    profile_dev: str = ""
+    profile_platforms: list[str] = Field(default_factory=list, alias="profile_platform")
+    release_world: str = ""
 
-    # --- Gameplay Time (in hours) ---
-    # These fields are aliased from the API's `comp_` names and validated
+    # --- Gameplay time (hours) ---
     main_story: float = Field(alias="comp_main")
     main_extra: float = Field(alias="comp_plus")
     completionist: float = Field(alias="comp_100")
     all_styles: float = Field(alias="comp_all")
-    coop_time: float = Field(alias="invested_co")
-    multiplayer_time: float = Field(alias="invested_mp")
+    coop_time: float = Field(default=0.0, alias="invested_co")
+    multiplayer_time: float = Field(default=0.0, alias="invested_mp")
 
-    # --- Gameplay Type Flags ---
-    # These booleans indicate if a game has a single-player, co-op, or multiplayer component
-    has_sp_data: bool = Field(alias="comp_lvl_sp")
-    has_co_data: bool = Field(alias="comp_lvl_co")
-    has_mp_data: bool = Field(alias="comp_lvl_mp")
+    # --- Gameplay mode flags ---
+    has_sp_data: bool = Field(default=False, alias="comp_lvl_sp")
+    has_co_data: bool = Field(default=False, alias="comp_lvl_co")
+    has_mp_data: bool = Field(default=False, alias="comp_lvl_mp")
 
-    # --- Similarity Score ---
-    # This is calculated based on the search query, not part of the HLTB response
-    similarity: float = Field(alias="similarity_key")
+    # --- Similarity score against the search term ---
+    similarity: float = 0.0
 
-    # This field captures the entire raw JSON dictionary for debugging or advanced use cases
-    # It is excluded from the final model representation by default.
-    raw_json: Optional[dict[str, Any]] = Field(None, repr=False)
+    raw_json: dict[str, Any] | None = Field(default=None, repr=False)
 
-    @field_validator(
+    @field_validator(  # pyrefly: ignore [bad-argument-type]
         "main_story",
         "main_extra",
         "completionist",
         "all_styles",
         "coop_time",
         "multiplayer_time",
-        mode="before",  # Run this validator before Pydantic's internal validation
+        mode="before",
     )
     @classmethod
-    def _convert_seconds_to_hours(cls, value: Any) -> float:
-        """Converts time values from seconds (int) to hours (float)."""
+    def _convert_seconds_to_hours(cls, value: object) -> float:
+        """Convert HLTB's seconds values to hours; floats pass through unchanged."""
+        if isinstance(value, bool):
+            raise ValueError("Time values must be numeric, not boolean")
         if isinstance(value, int):
             return _seconds_to_hours(value)
-        # If the value is already a float (or something else), return as is
-        return float(value)
+        if isinstance(value, float):
+            return value
+        raise ValueError(f"Time values must be numeric, got {type(value).__name__}")
 
-    @field_validator("profile_platforms", mode="before")
+    @field_validator("profile_platforms", mode="before")  # pyrefly: ignore [bad-argument-type]
     @classmethod
-    def _split_platforms(cls, value: Any) -> List[str]:
-        """Splits the comma-separated platform string into a list."""
+    def _split_platforms(cls, value: object) -> list[str]:
+        """Split the comma-separated platform string into a list."""
         if isinstance(value, str):
-            return [p.strip() for p in value.split(",") if p.strip()]
-        return value
+            return [platform.strip() for platform in value.split(",") if platform.strip()]
+        if isinstance(value, list):
+            return [str(platform) for platform in value]
+        return []
+
+    @field_validator("release_world", mode="before")  # pyrefly: ignore [bad-argument-type]
+    @classmethod
+    def _normalize_release_world(cls, value: object) -> str:
+        """HLTB search results send a year as int; game pages send an ISO date string."""
+        if value is None or value == 0:
+            return ""
+        return str(value)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _inject_raw_json_and_similarity(cls, data: object, info: ValidationInfo) -> object:
+        """Preserve the raw payload and compute similarity when a search term is provided."""
+        if not isinstance(data, dict):
+            return data
+        payload = dict(data)
+        payload["raw_json"] = dict(data)
+        search_term = (info.context or {}).get("search_term")
+        if isinstance(search_term, str) and search_term:
+            name = str(payload.get("game_name", ""))
+            payload["similarity"] = SequenceMatcher(None, search_term.lower(), name.lower()).ratio()
+        return payload
 
     @computed_field
     @property
-    def game_image_url(self) -> HttpUrl:
-        """Constructs the full URL for the game's cover image."""
-        # Note: Pydantic's HttpUrl will validate that the resulting string is a valid URL
+    def game_image_url(self) -> str:
+        """Full URL for the game's cover image."""
         return f"https://howlongtobeat.com/games/{self.game_image}"
 
     @computed_field
     @property
-    def game_web_link(self) -> HttpUrl:
-        """Constructs the full URL to the game's page on HowLongToBeat."""
+    def game_web_link(self) -> str:
+        """Full URL to the game's page on HowLongToBeat."""
         return f"https://howlongtobeat.com/game/{self.game_id}"
-
-    # Override model_validate to inject the similarity score before validation
-    @classmethod
-    def model_validate(
-        cls,
-        obj: Any,
-        *,
-        strict: bool = False,
-        from_attributes: bool = False,
-        context: Optional[dict[str, Any]] = None,
-    ) -> "HowLongToBeatEntry":
-        """
-        Overrides the default `model_validate` to calculate and inject the
-        similarity score based on the search term provided in the context.
-        """
-        if isinstance(obj, dict):
-            # Store the raw JSON for reference
-            obj["raw_json"] = obj.copy()
-
-            # Calculate similarity if a search term is provided in the context
-            search_term = context.get("search_term") if context else None
-            if search_term:
-                game_name = obj.get("game_name", "")
-                similarity_score = SequenceMatcher(None, search_term.lower(), game_name.lower()).ratio()
-                obj["similarity_key"] = similarity_score
-            else:
-                # Default to 1.0 similarity if no search term (e.g., from search_by_id)
-                obj["similarity_key"] = 1.0
-
-        return super().model_validate(obj, strict=strict, from_attributes=from_attributes, context=context)

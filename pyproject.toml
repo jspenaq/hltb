@@ -77,6 +77,8 @@ select = [
 source = ["src/hltb"]
 omit = [
     "tests/*",
+    "src/hltb/pruebas.py",
+    "src/hltb/pruebas_req.py",
 ]
 
 [tool.coverage.report]

@@ -261,3 +261,56 @@ def test_playtime_missing_counts_default_to_zero():
     assert entry.playtime is not None
     assert entry.playtime.main_story is not None
     assert entry.playtime.main_story.submissions == 0
+
+
+def test_detail_block_is_none_for_search_payload():
+    entry = HowLongToBeatEntry.model_validate(search_record())
+
+    assert entry.detail is None
+
+
+def test_detail_block_from_game_page_record():
+    record = search_record(
+        profile_dev="Jump Over The Age",
+        profile_pub="Fellow Traveller",
+        profile_genre="Adventure",
+        profile_summary="Roleplaying in the ruins of interplanetary capitalism.",
+        profile_steam=1578650,
+        release_na="2022-05-05",
+        release_eu="2022-05-05",
+        release_jp="2022-05-05",
+        rating_esrb="T",
+        rating_pegi="12",
+        rating_cero="",
+    )
+    entry = HowLongToBeatEntry.model_validate(record)
+
+    assert entry.detail is not None
+    assert entry.detail.developer == "Jump Over The Age"
+    assert entry.detail.publisher == "Fellow Traveller"
+    assert entry.detail.genre == "Adventure"
+    assert entry.detail.summary == "Roleplaying in the ruins of interplanetary capitalism."
+    assert entry.detail.steam_appid == 1578650
+    assert entry.detail.release_na == "2022-05-05"
+    assert entry.detail.release_eu == "2022-05-05"
+    assert entry.detail.release_jp == "2022-05-05"
+    assert entry.detail.rating_esrb == "T"
+    assert entry.detail.rating_pegi == "12"
+    assert entry.detail.rating_cero == ""
+
+
+def test_detail_steam_appid_zero_normalizes_to_none():
+    entry = HowLongToBeatEntry.model_validate(search_record(profile_steam=0))
+
+    assert entry.detail is not None
+    assert entry.detail.steam_appid is None
+    assert entry.detail.publisher == ""
+    assert entry.detail.release_na == ""
+
+
+def test_detail_block_from_minimal_profile_dev_only():
+    entry = HowLongToBeatEntry.model_validate(search_record(profile_dev="Jump Over The Age"))
+
+    assert entry.detail is not None
+    assert entry.detail.developer == "Jump Over The Age"
+    assert entry.detail.steam_appid is None

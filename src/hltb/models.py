@@ -47,6 +47,62 @@ class PlaytimeStats(BaseModel):
     all_styles: PlaytimeStat | None = None
 
 
+class GameDetail(BaseModel):
+    """Metadata that only appears on HLTB game pages (None on search results)."""
+
+    developer: str = ""
+    publisher: str = ""
+    genre: str = ""
+    summary: str = ""
+    steam_appid: int | None = None
+    release_na: str = ""
+    release_eu: str = ""
+    release_jp: str = ""
+    rating_esrb: str = ""
+    rating_pegi: str = ""
+    rating_cero: str = ""
+
+
+_DETAIL_KEYS = (
+    "profile_dev",
+    "profile_pub",
+    "profile_genre",
+    "profile_summary",
+    "profile_steam",
+    "release_na",
+    "release_eu",
+    "release_jp",
+    "rating_esrb",
+    "rating_pegi",
+    "rating_cero",
+)
+
+
+def _str_or_empty(value: object) -> str:
+    return "" if value is None else str(value)
+
+
+def _build_game_detail(data: dict[str, object]) -> dict[str, object] | None:
+    """Build the GameDetail block when the payload comes from a game page."""
+    if not any(key in data for key in _DETAIL_KEYS):
+        return None
+    steam = data.get("profile_steam")
+    steam_appid = steam if isinstance(steam, int) and not isinstance(steam, bool) and steam > 0 else None
+    return {
+        "developer": _str_or_empty(data.get("profile_dev")),
+        "publisher": _str_or_empty(data.get("profile_pub")),
+        "genre": _str_or_empty(data.get("profile_genre")),
+        "summary": _str_or_empty(data.get("profile_summary")),
+        "steam_appid": steam_appid,
+        "release_na": _str_or_empty(data.get("release_na")),
+        "release_eu": _str_or_empty(data.get("release_eu")),
+        "release_jp": _str_or_empty(data.get("release_jp")),
+        "rating_esrb": _str_or_empty(data.get("rating_esrb")),
+        "rating_pegi": _str_or_empty(data.get("rating_pegi")),
+        "rating_cero": _str_or_empty(data.get("rating_cero")),
+    }
+
+
 _PLAYTIME_KEYS = {
     "main_story": "comp_main",
     "main_extra": "comp_plus",
@@ -111,6 +167,9 @@ class HowLongToBeatEntry(BaseModel):
     # --- Polled playtime summary (headline + sample; distribution on game pages) ---
     playtime: PlaytimeStats | None = None
 
+    # --- Game-page-only metadata (None on search results) ---
+    detail: GameDetail | None = None
+
     raw_json: dict[str, Any] | None = Field(default=None, repr=False)
 
     @field_validator(  # pyrefly: ignore [bad-argument-type]
@@ -162,6 +221,9 @@ class HowLongToBeatEntry(BaseModel):
         playtime = _build_playtime_stats(dict(data))
         if playtime is not None:
             payload["playtime"] = playtime
+        detail = _build_game_detail(dict(data))
+        if detail is not None:
+            payload["detail"] = detail
         search_term = (info.context or {}).get("search_term")
         if isinstance(search_term, str) and search_term:
             name = str(payload.get("game_name", ""))

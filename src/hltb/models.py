@@ -11,6 +11,73 @@ def _seconds_to_hours(seconds: int) -> float:
     return round(seconds / 3600, 2)
 
 
+def _positive_hours(value: object) -> float | None:
+    """Convert non-zero seconds to hours; missing or zero values become None."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    if value <= 0:
+        return None
+    return _seconds_to_hours(int(value))
+
+
+class PlaytimeStat(BaseModel):
+    """Playtime summary for one HLTB category.
+
+    `hours` is HLTB's headline value (`comp_*`) and `submissions` is the polled
+    sample size (`comp_*_count`); both come from search results and game pages.
+    Average/median/rushed/leisure are only present on game pages (search
+    results leave them as None). `rushed`/`leisure` mirror HLTB's `_l`/`_h`
+    labels and are not statistical bounds.
+    """
+
+    hours: float
+    submissions: int = 0
+    average_hours: float | None = None
+    median_hours: float | None = None
+    rushed_hours: float | None = None
+    leisure_hours: float | None = None
+
+
+class PlaytimeStats(BaseModel):
+    """Playtime blocks for the four single-player categories."""
+
+    main_story: PlaytimeStat | None = None
+    main_extra: PlaytimeStat | None = None
+    completionist: PlaytimeStat | None = None
+    all_styles: PlaytimeStat | None = None
+
+
+_PLAYTIME_KEYS = {
+    "main_story": "comp_main",
+    "main_extra": "comp_plus",
+    "completionist": "comp_100",
+    "all_styles": "comp_all",
+}
+
+
+def _build_playtime_stats(data: dict[str, object]) -> dict[str, object] | None:
+    """Build the PlaytimeStats block from a raw HLTB payload, if time data exists."""
+    if not any(key in data for key in _PLAYTIME_KEYS.values()):
+        return None
+    stats: dict[str, object] = {}
+    for name, key in _PLAYTIME_KEYS.items():
+        seconds = data.get(key)
+        if isinstance(seconds, bool) or not isinstance(seconds, int | float):
+            stats[name] = None
+            continue
+        count = data.get(f"{key}_count")
+        submissions = count if isinstance(count, int) and not isinstance(count, bool) else 0
+        stats[name] = {
+            "hours": _seconds_to_hours(int(seconds)),
+            "submissions": submissions,
+            "average_hours": _positive_hours(data.get(f"{key}_avg")),
+            "median_hours": _positive_hours(data.get(f"{key}_med")),
+            "rushed_hours": _positive_hours(data.get(f"{key}_l")),
+            "leisure_hours": _positive_hours(data.get(f"{key}_h")),
+        }
+    return stats
+
+
 class HowLongToBeatEntry(BaseModel):
     """A single game entry returned by HowLongToBeat."""
 
@@ -40,6 +107,9 @@ class HowLongToBeatEntry(BaseModel):
 
     # --- Similarity score against the search term ---
     similarity: float = 0.0
+
+    # --- Polled playtime summary (headline + sample; distribution on game pages) ---
+    playtime: PlaytimeStats | None = None
 
     raw_json: dict[str, Any] | None = Field(default=None, repr=False)
 
@@ -89,6 +159,9 @@ class HowLongToBeatEntry(BaseModel):
             return data
         payload = dict(data)
         payload["raw_json"] = dict(data)
+        playtime = _build_playtime_stats(dict(data))
+        if playtime is not None:
+            payload["playtime"] = playtime
         search_term = (info.context or {}).get("search_term")
         if isinstance(search_term, str) and search_term:
             name = str(payload.get("game_name", ""))

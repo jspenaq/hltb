@@ -28,6 +28,33 @@ def search_record(**overrides: object) -> dict[str, object]:
     return record
 
 
+def page_stat_record(**overrides: object) -> dict[str, object]:
+    record = search_record(
+        comp_main_count=299,
+        comp_plus_count=676,
+        comp_100_count=238,
+        comp_all_count=1213,
+        comp_main_avg=24992,
+        comp_main_med=24840,
+        comp_main_l=17648,
+        comp_main_h=35858,
+        comp_plus_avg=39469,
+        comp_plus_med=36000,
+        comp_plus_l=25948,
+        comp_plus_h=65308,
+        comp_100_avg=51326,
+        comp_100_med=46800,
+        comp_100_l=36232,
+        comp_100_h=82132,
+        comp_all_avg=38227,
+        comp_all_med=36000,
+        comp_all_l=23747,
+        comp_all_h=76157,
+    )
+    record.update(overrides)
+    return record
+
+
 def test_seconds_to_hours_rounds_to_two_decimals():
     assert _seconds_to_hours(0) == 0.0
     assert _seconds_to_hours(3600) == 1.0
@@ -141,3 +168,96 @@ def test_computed_links():
 
     assert entry.game_image_url == "https://howlongtobeat.com/games/94117_Citizen_Sleeper.jpg"
     assert entry.game_web_link == "https://howlongtobeat.com/game/94117"
+
+
+def test_playtime_block_from_search_payload_has_headline_and_counts_only():
+    entry = HowLongToBeatEntry.model_validate(
+        search_record(
+            comp_main_count=299,
+            comp_plus_count=676,
+            comp_100_count=238,
+            comp_all_count=1213,
+        ),
+    )
+
+    assert entry.playtime is not None
+    main = entry.playtime.main_story
+    assert main is not None
+    assert main.hours == 6.92
+    assert main.submissions == 299
+    assert main.average_hours is None
+    assert main.median_hours is None
+    assert main.rushed_hours is None
+    assert main.leisure_hours is None
+    assert entry.playtime.main_extra is not None
+    assert entry.playtime.main_extra.submissions == 676
+    assert entry.playtime.completionist is not None
+    assert entry.playtime.completionist.submissions == 238
+    assert entry.playtime.all_styles is not None
+    assert entry.playtime.all_styles.submissions == 1213
+
+
+def test_playtime_block_from_game_page_has_distribution_in_hours():
+    entry = HowLongToBeatEntry.model_validate(page_stat_record())
+
+    assert entry.playtime is not None
+    main = entry.playtime.main_story
+    plus = entry.playtime.main_extra
+    completionist = entry.playtime.completionist
+    all_styles = entry.playtime.all_styles
+    assert main is not None
+    assert plus is not None
+    assert completionist is not None
+    assert all_styles is not None
+
+    assert (main.average_hours, main.median_hours, main.rushed_hours, main.leisure_hours) == (
+        6.94,
+        6.9,
+        4.9,
+        9.96,
+    )
+    assert (plus.average_hours, plus.median_hours, plus.rushed_hours, plus.leisure_hours) == (
+        10.96,
+        10.0,
+        7.21,
+        18.14,
+    )
+    assert (
+        completionist.average_hours,
+        completionist.median_hours,
+        completionist.rushed_hours,
+        completionist.leisure_hours,
+    ) == (14.26, 13.0, 10.06, 22.81)
+    assert (all_styles.average_hours, all_styles.median_hours, all_styles.rushed_hours, all_styles.leisure_hours) == (
+        10.62,
+        10.0,
+        6.6,
+        21.15,
+    )
+    for stat in (main, plus, completionist, all_styles):
+        assert stat.rushed_hours is not None
+        assert stat.median_hours is not None
+        assert stat.leisure_hours is not None
+        assert stat.rushed_hours <= stat.median_hours <= stat.leisure_hours
+
+
+def test_playtime_zero_or_missing_distribution_becomes_none():
+    entry = HowLongToBeatEntry.model_validate(
+        page_stat_record(comp_main_avg=0, comp_main_med=None, comp_main_l=0, comp_main_h=0),
+    )
+
+    assert entry.playtime is not None
+    main = entry.playtime.main_story
+    assert main is not None
+    assert main.average_hours is None
+    assert main.median_hours is None
+    assert main.rushed_hours is None
+    assert main.leisure_hours is None
+
+
+def test_playtime_missing_counts_default_to_zero():
+    entry = HowLongToBeatEntry.model_validate(search_record())
+
+    assert entry.playtime is not None
+    assert entry.playtime.main_story is not None
+    assert entry.playtime.main_story.submissions == 0

@@ -7,9 +7,9 @@ scope; report `BLOCKED` when an action exceeds it.
 
 - **What:** Unofficial Python client for HowLongToBeat (HLTB) with sync and async APIs.
 - **Non-goals:** official HLTB API coverage, GUI/CLI, bulk scraping service.
-- **Layout:** `src/hltb/` (`client.py`, `models.py`, `exceptions.py`). `pruebas.py` and `pruebasReq.py` are scratch probes, not production API.
+- **Layout:** `src/hltb/` (`client.py`, `models.py`, `exceptions.py`); `scripts/export_steam_library.py` is a consumer export tool, not library API. `pruebas.py` and `pruebas_req.py` are scratch probes.
 - **Stack:** Python 3.12, uv, pydantic v2, rnet (TLS impersonation), selectolax, httpx/requests.
-- **Status:** experimental. HLTB has no public API and its web contract changes without notice; verify the live flow before trusting the client. As of 2026-12: `GET /api/search/site/init?t=<ms>` returns a token, then `POST /api/search/site` with header `x-auth-token`. The committed client still targets the dead `api/seek` endpoint.
+- **Status:** experimental. HLTB has no public API and its web contract changes without notice; verify the live flow before trusting the client. As of 2026-12 the client implements `GET /api/search/site/init?t=<ms>` → token, then `POST /api/search/site` with `x-auth-token` (refresh once on 403; 429 is rate limiting).
 
 ## Commands
 
@@ -18,13 +18,23 @@ scope; report `BLOCKED` when an action exceeds it.
 | Install/sync | `uv sync` |
 | Lint | `uv run ruff check .` |
 | Format | `uv run ruff format .` |
-| Type check | `uv run pyrefly check src` |
+| Type check | `uv run pyrefly check src tests scripts` |
 | Tests | `uv run pytest` |
 | Coverage | `uv run coverage run -m pytest && uv run coverage report` |
+| Export example | `uv run python scripts/export_steam_library.py --csv library.csv --out-csv hltb.csv --out-jsonl hltb.jsonl --detail` |
 
 - Always go through `uv run`; do not call global `python`/`pip`.
-- `tests/` has no tests yet (pytest reports "no tests ran"); coverage gate is configured at 95% but unproven.
-- Baseline is not clean (existing ruff/pyrefly failures are pre-existing); never claim a check passed without running it and showing the result.
+- `tests/` uses mocked clients (no network); coverage gate is configured at 95% and currently passes at 100%.
+- `pyrefly` has 3 intentional ignores for pydantic `@field_validator` stub issues; do not add new ignores without cause. Never claim a check passed without running it and showing the result.
+
+## Data model notes
+
+- `HowLongToBeatEntry` keeps flat headline fields (`main_story`, `main_extra`, `completionist`, `all_styles`, hours from `comp_*`) and optional nested blocks:
+  - `playtime`: per-category `PlaytimeStat` (`hours` = `comp_*`, `submissions` = `comp_*_count`, plus `average_hours`/`median_hours`/`rushed_hours`/`leisure_hours` only from game pages).
+  - `detail`: game-page metadata (`developer`, `publisher`, `genre`, `summary`, `steam_appid`, regional release dates, ESRB/PEGI/CERO ratings); `None` on search results.
+  - `community`: community counts; `total` is raw `count_total` and is not the sum of status counts; `review_count` differs from `userReviews.review_count` and histogram buckets.
+- Do not conflate `comp_*` (headline) with `average_hours`/`median_hours`; `rushed`/`leisure` mirror HLTB `_l`/`_h` labels, not statistical bounds.
+- Keep derived/presentation fields (`display`, ranges, confidence labels) out of the models; flatten/format in consumer scripts. `raw_json` preserves the original payload.
 
 ## Rules
 
@@ -39,7 +49,7 @@ scope; report `BLOCKED` when an action exceeds it.
 
 ## Workflow
 
-1. Read `pyproject.toml`, `uv.lock`, and the affected code before editing (`README.md` is currently empty).
+1. Read `pyproject.toml`, `uv.lock`, and the affected code before editing.
 2. Make the smallest correct change. For behavioral changes, write the failing test first, then implement, then refactor.
 3. Run the relevant lint, type, and test commands; record exact commands and observed output.
 4. Inspect the final diff. Commit and push only with explicit authorization.

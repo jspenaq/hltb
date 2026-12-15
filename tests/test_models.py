@@ -314,3 +314,74 @@ def test_detail_block_from_minimal_profile_dev_only():
     assert entry.detail is not None
     assert entry.detail.developer == "Jump Over The Age"
     assert entry.detail.steam_appid is None
+
+
+def test_community_block_from_search_payload_has_search_subset():
+    entry = HowLongToBeatEntry.model_validate(
+        search_record(
+            count_playing=49,
+            count_backlog=5598,
+            count_retired=172,
+            count_comp=1963,
+            count_review=841,
+        ),
+    )
+
+    assert entry.community is not None
+    assert entry.community.playing == 49
+    assert entry.community.backlog == 5598
+    assert entry.community.retired == 172
+    assert entry.community.beat == 1963
+    assert entry.community.review_count == 841
+    assert entry.community.replay is None
+    assert entry.community.custom is None
+    assert entry.community.discussion is None
+    assert entry.community.total is None
+
+
+def test_community_block_from_game_page_adds_page_only_counts():
+    entry = HowLongToBeatEntry.model_validate(
+        search_record(
+            count_playing=49,
+            count_backlog=5598,
+            count_retired=172,
+            count_comp=1963,
+            count_review=841,
+            count_replay=23,
+            count_custom=0,
+            count_discussion=1,
+            count_total=9444,
+        ),
+    )
+
+    assert entry.community is not None
+    assert entry.community.replay == 23
+    assert entry.community.custom == 0
+    assert entry.community.discussion == 1
+    assert entry.community.total == 9444
+    status_sum = sum(
+        value or 0
+        for value in (
+            entry.community.playing,
+            entry.community.backlog,
+            entry.community.retired,
+            entry.community.beat,
+            entry.community.replay,
+            entry.community.custom,
+        )
+    )
+    assert entry.community.total != status_sum
+
+
+def test_community_is_none_when_no_counts_present():
+    entry = HowLongToBeatEntry.model_validate(search_record())
+
+    assert entry.community is None
+
+
+def test_community_ignores_non_numeric_count_values():
+    entry = HowLongToBeatEntry.model_validate(search_record(count_playing="49", count_backlog=10))
+
+    assert entry.community is not None
+    assert entry.community.playing is None
+    assert entry.community.backlog == 10

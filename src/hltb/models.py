@@ -63,6 +63,50 @@ class GameDetail(BaseModel):
     rating_cero: str = ""
 
 
+class CommunityStats(BaseModel):
+    """Community action counts from HLTB.
+
+    Search results include playing/backlog/retired/beat/review_count; replay,
+    custom, discussion and total only appear on game pages. `total` is stored
+    as provided (`count_total`); it is NOT the sum of the status counts.
+    """
+
+    playing: int | None = None
+    backlog: int | None = None
+    replay: int | None = None
+    retired: int | None = None
+    beat: int | None = None  # HLTB count_comp ("Beat")
+    custom: int | None = None
+    discussion: int | None = None
+    review_count: int | None = None  # HLTB count_review
+    total: int | None = None  # raw count_total; not a sum of status counts
+
+
+_COMMUNITY_KEYS = {
+    "playing": "count_playing",
+    "backlog": "count_backlog",
+    "replay": "count_replay",
+    "retired": "count_retired",
+    "beat": "count_comp",
+    "custom": "count_custom",
+    "discussion": "count_discussion",
+    "review_count": "count_review",
+    "total": "count_total",
+}
+
+
+def _int_or_none(value: object) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _build_community_stats(data: dict[str, object]) -> dict[str, object] | None:
+    """Build the CommunityStats block from whichever community counts are present."""
+    stats: dict[str, object] = {name: _int_or_none(data.get(key)) for name, key in _COMMUNITY_KEYS.items()}
+    if all(value is None for value in stats.values()):
+        return None
+    return stats
+
+
 _DETAIL_KEYS = (
     "profile_dev",
     "profile_pub",
@@ -170,6 +214,9 @@ class HowLongToBeatEntry(BaseModel):
     # --- Game-page-only metadata (None on search results) ---
     detail: GameDetail | None = None
 
+    # --- Community counts (search subset; page adds replay/custom/discussion/total) ---
+    community: CommunityStats | None = None
+
     raw_json: dict[str, Any] | None = Field(default=None, repr=False)
 
     @field_validator(  # pyrefly: ignore [bad-argument-type]
@@ -224,6 +271,9 @@ class HowLongToBeatEntry(BaseModel):
         detail = _build_game_detail(dict(data))
         if detail is not None:
             payload["detail"] = detail
+        community = _build_community_stats(dict(data))
+        if community is not None:
+            payload["community"] = community
         search_term = (info.context or {}).get("search_term")
         if isinstance(search_term, str) and search_term:
             name = str(payload.get("game_name", ""))

@@ -27,6 +27,8 @@ classifiers = [
 dependencies = [
     "httpx>=0.28.1",
     "pydantic>=2.11.7",
+    "requests>=2.32.4",
+    "rnet>=2.3.9",
     "selectolax>=0.3.31",
 ]
 
